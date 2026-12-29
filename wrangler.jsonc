@@ -1,0 +1,8 @@
+{
+  "name": "webhook-relay",
+  "main": "src/index.mjs",
+  "compatibility_date": "2026-12-01",
+  "queues": {
+    "producers": [{ "queue": "webhook-events", "binding": "EVENTS" }]
+  }
+}
