@@ -1,3 +1,5 @@
+import { deliverBatch } from './delivery.mjs';
+
 const MAX_BYTES = 64 * 1024;
 const MAX_AGE_SECONDS = 300;
 const encoder = new TextEncoder();
@@ -48,6 +50,7 @@ async function verify(secret, timestamp, raw, signature) {
 }
 
 export default {
+  async queue(batch, env) { await deliverBatch(batch, env); },
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
     if (path === '/health' && request.method === 'GET') return json(200, { status: 'ok' });
