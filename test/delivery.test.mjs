@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deliverBatch } from '../src/delivery.mjs';
 import worker from '../src/index.mjs';
+import { mockIntakeGate } from '../test-support/intake-gate.mjs';
 
 const endpoint = 'https://receiver.example/hooks';
 const event = { id: 'f1a6a47a-02a4-4d8e-8f81-30f298ab33e7', receivedAt: '2026-12-30T06:00:00.000Z', body: '{ "value": 42 }' };
@@ -129,6 +130,7 @@ test('signed intake and queued delivery preserve event ID across retries', async
   const queue = [];
   env.WEBHOOK_SECRET = 'test-only-key';
   env.EVENTS = {async send(value) {queue.push(value);}};
+  env.INTAKE_GATE = mockIntakeGate(env).namespace;
   const body = '{ "event": "order.created" }';
   const timestamp = String(Math.floor(Date.now()/1000));
   const signature = createHmac('sha256',env.WEBHOOK_SECRET).update(timestamp+'.'+body).digest('hex');

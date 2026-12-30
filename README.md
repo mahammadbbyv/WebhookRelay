@@ -2,36 +2,45 @@
 
 [![CI](https://github.com/mahammadbbyv/WebhookRelay/actions/workflows/ci.yml/badge.svg)](https://github.com/mahammadbbyv/WebhookRelay/actions/workflows/ci.yml)
 
-A Cloudflare Workers portfolio project exploring reliable asynchronous webhook delivery.
+Reliable asynchronous webhook delivery on Cloudflare Workers.
 
 ## How it works
 
 ```text
-Sender -- signed POST --> Worker --> Cloudflare Queue --> HTTPS receiver
-                             |              |              |
-                        202 accepted      retries       2xx: ack
-                                             |
-                                      Dead-letter queue
+Sender -- signed POST --> Worker --> Durable Object --> Queue --> HTTPS receiver
+                                        |               |            |
+                                  replay check      retries       2xx: ack
+                                  202 accepted         |
+                                                  Dead-letter queue
 ```
 
 - HMAC-SHA256 signatures over the timestamp and exact request bytes.
 - Five-minute timestamp window, bounded streaming reads and JSON validation.
-- Queue acknowledgement before accepting a request; upstream failures return 503.
-- Generated event IDs and a basic liveness endpoint.
-- No user-controlled forwarding URLs or committed secrets.
-
+- A SQLite-backed Durable Object serializes identical signed requests and stores an acceptance marker only after the queue acknowledges the event.
+- Stable event IDs for repeated signatures and an alarm that clears acceptance markers after the signature expires.
+- Queue or storage failures return 503; no user-controlled forwarding URLs or committed secrets.
 - Configured HTTPS destination, original payload and stable downstream idempotency key.
 - Retry transient errors with bounded backoff; route permanent failures or exhausted retries to a dead-letter queue.
 - Structured delivery logs without payloads, secrets or response bodies.
 
-This is a delivery prototype, not a deployed production service. Queues are at-least-once: receivers must deduplicate using the idempotency key, and the intake timestamp window alone does not prevent replay. Durable intake deduplication, replay tooling, and a dashboard are future work.
+### Replay and delivery guarantees
+
+A repeat of the same authenticated timestamp and exact body returns the original event ID without enqueuing again after the acceptance marker is persisted. A different signed timestamp or body identifies a different event. If a queue send succeeds but persisting its marker fails, a later retry may enqueue again with the **same ID**. Queue delivery itself is at-least-once: the receiver must handle the `Idempotency-Key` header to avoid repeated side effects. This is not an exactly-once delivery guarantee. The prototype is not deployed as a production service.
 
 ## Run tests
 
-Requires Node.js 22.19 or later; tests use the built-in runner and Web APIs with an in-memory queue and simulated downstream HTTP boundaries, including an intake-to-retry-to-delivery scenario.
+Requires Node.js 22.19 or later; tests use the built-in runner and Web APIs with in-memory queue/storage and simulated downstream HTTP boundaries. Tests include concurrent replay, storage restart, and queue and storage failures.
 
 ```sh
 npm test
+```
+
+To verify the actual local Worker runtime, SQLite-backed Durable Object and queue (no external receiver or deployment):
+
+```sh
+npm ci
+npx wrangler deploy --dry-run --outdir dist
+npm run test:runtime
 ```
 
 ## Try locally with Cloudflare Wrangler
@@ -63,8 +72,8 @@ curl -i http://localhost:8787/webhooks \
   --data-binary "$body"
 ```
 
-Expect HTTP 202 with an event ID for valid signatures. The queue consumer posts the original JSON to your configured endpoint with an `Idempotency-Key` header. A 2xx settles the message; 408, 425, 429, 5xx and network/timeout failures retry after 30, 60 and 120 seconds, subject to a bounded Retry-After (max 15 minutes). Other 3xx/4xx messages go to the DLQ immediately. Cloudflare also transfers exhausted retries to the DLQ (3 retries after initial attempt). Inspect the structured delivery logs; DLQ messages are not automatically replayed.
+Expect HTTP 202 with an event ID for valid signatures. Rerun just the `curl` command while the signature is still fresh; it should return the same ID without another enqueue. The queue consumer posts the original JSON to your configured endpoint with an `Idempotency-Key` header. A 2xx settles the message; 408, 425, 429, 5xx and network/timeout failures retry after 30, 60 and 120 seconds, subject to a bounded Retry-After (max 15 minutes). Other 3xx/4xx messages go to the DLQ immediately. Cloudflare also transfers exhausted retries to the DLQ (3 retries after initial attempt). Inspect the structured delivery logs; DLQ messages are not automatically replayed.
 
 The request body limit is 64 KiB, with a separate 120 KiB limit on serialized queue messages to account for JSON escaping. Invalid signatures return 401; unsupported media types 415; malformed JSON 400; oversized requests 413.
 
-See [architecture notes](docs/architecture.md) and [Cloudflare Queues documentation](https://developers.cloudflare.com/queues/get-started/) for details. No live deployment is included in this milestone.
+See [architecture notes](docs/architecture.md) and [Cloudflare Queues documentation](https://developers.cloudflare.com/queues/get-started/) for details. No live deployment is included.

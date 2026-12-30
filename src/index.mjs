@@ -1,4 +1,5 @@
 import { deliverBatch } from './delivery.mjs';
+export { IntakeGate } from './intake-gate.mjs';
 
 const MAX_BYTES = 64 * 1024;
 const MAX_AGE_SECONDS = 300;
@@ -38,6 +39,20 @@ async function readBounded(request) {
   return result;
 }
 
+// Hash the already verified signature so the downstream ID does not expose
+// the authentication digest. Keep a full hash for routing and a UUIDv8 for
+// the existing queue envelope and downstream idempotency contract.
+async function identity(signature) {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(signature)));
+  const hex = value => Array.from(value, byte => byte.toString(16).padStart(2, '0')).join('');
+  const name = hex(bytes);
+  const uuidBytes = bytes.slice(0, 16);
+  uuidBytes[6] = (uuidBytes[6] & 0x0f) | 0x80;
+  uuidBytes[8] = (uuidBytes[8] & 0x3f) | 0x80;
+  const id = hex(uuidBytes);
+  return { name, id: [id.slice(0, 8), id.slice(8, 12), id.slice(12, 16), id.slice(16, 20), id.slice(20)].join('-') };
+}
+
 async function verify(secret, timestamp, raw, signature) {
   const prefix = encoder.encode(timestamp + '.');
   const signed = new Uint8Array(prefix.length + raw.length);
@@ -56,7 +71,7 @@ export default {
     if (path === '/health' && request.method === 'GET') return json(200, { status: 'ok' });
     if (path !== '/webhooks') return json(404, { error: 'not_found' });
     if (request.method !== 'POST') return json(405, { error: 'method_not_allowed' }, { allow: 'POST' });
-    if (!env.WEBHOOK_SECRET || !env.EVENTS) return json(503, { error: 'service_not_ready' });
+    if (!env.WEBHOOK_SECRET || !env.EVENTS || !env.INTAKE_GATE) return json(503, { error: 'service_not_ready' });
 
     const contentType = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
     if (contentType !== 'application/json') return json(415, { error: 'unsupported_media_type' });
@@ -82,14 +97,21 @@ export default {
       JSON.parse(body);
     } catch { return json(400, { error: 'invalid_json' }); }
 
-    const event = { id: crypto.randomUUID(), receivedAt: new Date().toISOString(), body };
+    const { name, id } = await identity(signature);
+    const event = { id, receivedAt: new Date().toISOString(), body };
     // Queue serialization can expand quotes, backslashes and whitespace. Keep
     // the serialized message safely below Cloudflare's 128 KiB limit.
     if (encoder.encode(JSON.stringify(event)).byteLength > 120 * 1024) {
       return json(413, { error: 'payload_too_large' });
     }
-    try { await env.EVENTS.send(event); }
-    catch { return json(503, { error: 'queue_unavailable' }); }
-    return json(202, { id: event.id, status: 'accepted' });
+    try {
+      const gate = env.INTAKE_GATE.get(env.INTAKE_GATE.idFromName(name));
+      return await gate.fetch('https://internal/accept', {
+        method: 'POST',
+        // The timestamp check uses whole seconds; include the last valid second.
+        body: JSON.stringify({ event, expiresAt: (Number(timestamp) + MAX_AGE_SECONDS + 1) * 1000 }),
+        headers: { 'content-type': 'application/json' }
+      });
+    } catch { return json(503, { error: 'gate_unavailable' }); }
   }
 };
