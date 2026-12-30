@@ -3,6 +3,18 @@
   "main": "src/index.mjs",
   "compatibility_date": "2026-12-01",
   "queues": {
-    "producers": [{ "queue": "webhook-events", "binding": "EVENTS" }]
+    "producers": [
+      { "queue": "webhook-events", "binding": "EVENTS" },
+      { "queue": "webhook-dead-letter", "binding": "DEAD_LETTER" }
+    ],
+    "consumers": [
+      {
+        "queue": "webhook-events",
+        "max_batch_size": 5,
+        "max_batch_timeout": 5,
+        "max_retries": 3,
+        "dead_letter_queue": "webhook-dead-letter"
+      }
+    ]
   }
 }
