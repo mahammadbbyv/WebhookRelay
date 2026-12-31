@@ -43,6 +43,19 @@ npx wrangler deploy --dry-run --outdir dist
 npm run test:runtime
 ```
 
+## Run the local demo
+
+Try the complete flow without a Cloudflare account, credentials or an external receiver:
+
+```sh
+npm ci
+npm run demo
+```
+
+The demo starts a disposable Miniflare runtime with the bundled Worker, Durable Object, queues and a synthetic HTTPS receiver. It sends three distinct signed events, repeats one request and rejects an invalid signature. The receiver returns `204` for a successful event, `503` once before succeeding, and `422` for a permanent failure. The demo checks that the retry retains the same idempotency key and payload, that the rejected event reaches the dead-letter queue, and that the duplicate is delivered only once. Allow about 35–55 seconds for the actual queue backoff. All requests stay inside the local runtime; the receiver uses in-memory state and is not a production implementation.
+
+See [delivery walkthrough](docs/delivery-walkthrough.md) for the event life cycle and failure cases.
+
 ## Try locally with Cloudflare Wrangler
 
 Install the locked development dependencies:
