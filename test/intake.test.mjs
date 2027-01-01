@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import worker from '../src/index.mjs';
+import { mockIntakeGate } from '../test-support/intake-gate.mjs';
 
 const secret = 'local-test-secret-not-for-production';
 const now = () => String(Math.floor(Date.now() / 1000));
@@ -11,6 +12,7 @@ const signature = (timestamp, body, key = secret) =>
 function setup(send) {
   const messages = [];
   const env = { WEBHOOK_SECRET: secret, EVENTS: { send: send ?? (async message => messages.push(message)) } };
+  env.INTAKE_GATE = mockIntakeGate(env).namespace;
   return { env, messages };
 }
 function request(body = '{"event":"created"}', opts = {}) {

@@ -18,3 +18,5 @@ jobs:
       - run: npx wrangler deploy --dry-run --outdir dist
         env:
           WRANGLER_SEND_METRICS: 'false'
+      - run: npm run test:runtime
+      - run: node examples/local-demo.mjs

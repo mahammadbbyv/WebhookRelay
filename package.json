@@ -8,9 +8,12 @@
   },
   "scripts": {
     "test": "node --test",
-    "dev": "wrangler dev"
+    "test:runtime": "node test-runtime/replay.mjs",
+    "dev": "wrangler dev",
+    "demo": "wrangler deploy --dry-run --outdir dist && node examples/local-demo.mjs"
   },
   "devDependencies": {
+    "miniflare": "5.20261217.1",
     "wrangler": "4.177.0"
   }
 }
